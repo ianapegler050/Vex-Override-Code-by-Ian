@@ -1,37 +1,48 @@
 #include "lemlib/api.hpp" // IWYU pragma: keep
 #include "lemlib/chassis/chassis.hpp"
 #include "lemlib/chassis/trackingWheel.hpp"
+#include "liblvgl/llemu.hpp"
 #include "pros/abstract_motor.hpp"
+#include "pros/distance.hpp"
 #include "pros/misc.h"
 #include "pros/motor_group.hpp"
 #include "pros/motors.h"
 #include "pros/rtos.hpp"
 #include "main.h"
+#include <vector>
+#include <string>
 
-
-float trackwidth=11.25;
+float trackwidth=11.417;
 int rpm=450;
 int hdrift=8;
 ASSET(ToRight_txt);
 
-pros::MotorGroup left_motors({-10, -20,}, pros::MotorGearset::blue);
-pros::MotorGroup right_motors({6, 11}, pros::MotorGearset::blue); 
-pros::MotorGroup lift1({14}, pros::MotorGearset::red);
-pros::MotorGroup lift2({-19}, pros::MotorGearset::red);
-pros::MotorGroup intake({3}, pros::MotorGearset::green);
-pros::MotorGroup outtake({-18}, pros::MotorGearset::green);
-pros::MotorGroup claw({12}, pros::MotorGearset::red);
+
+pros::MotorGroup left_motors({-2, -3,-4}, pros::MotorGearset::blue);
+pros::MotorGroup right_motors({19,18,17}, pros::MotorGearset::blue); 
+pros::MotorGroup liftL({-1}, pros::MotorGearset::red);
+pros::MotorGroup liftR({20}, pros::MotorGearset::red);
+pros::MotorGroup claw({-10}, pros::MotorGearset::green);
+pros::MotorGroup flipper({16}, pros::MotorGearset::green);
+
 
 lemlib::Drivetrain drivetrain (&left_motors, &right_motors, trackwidth, lemlib::Omniwheel::NEW_275,rpm, hdrift );
 
 
 
 
-pros::IMU imu(21); //intertial sensor on port 10
+pros::IMU imu(15); //intertial sensor
+pros::Distance frontDist(11);
+pros::Distance backDist(12);
+
+
+
+
+
 lemlib::OdomSensors sensors(nullptr,nullptr,nullptr, nullptr, &imu);
 
 // lateral PID controller
-lemlib::ControllerSettings lateral_controller(0, // proportional gain (kP)
+lemlib::ControllerSettings lateral_controller(10, // proportional gain (kP)
                                               0, // integral gain (kI)
                                               0, // derivative gain (kD)
                                               3, // anti windup
@@ -43,7 +54,7 @@ lemlib::ControllerSettings lateral_controller(0, // proportional gain (kP)
 );
 
 // angular PID controller
-lemlib::ControllerSettings angular_controller(0, // proportional gain (kP)
+lemlib::ControllerSettings angular_controller(2, // proportional gain (kP)
                                               0, // integral gain (kI)
                                               0, // derivative gain (kD)
                                               3, // anti windup
@@ -78,6 +89,39 @@ lemlib::Chassis chassis(drivetrain, // drivetrain settings
 
 
 
+int selectedAuton=0;
+const std::vector<std::string> autons= {
+    "Do nothing",
+    "Left Blue",
+    "Left Red",
+    "Right Blue",
+    "Right Red"
+};
+
+void updateScreen() {
+    pros::lcd::clear_line(1);
+    pros::lcd::print(1, "Selected %s", autons[selectedAuton].c_str());
+}
+
+void onLeftButton() {
+    selectedAuton--;
+    if (selectedAuton<0) {
+     selectedAuton=autons.size()-1;
+    }
+    updateScreen();
+}
+
+void onRightButton() {
+    selectedAuton++;
+    if (selectedAuton>=autons.size()) {
+     selectedAuton=0;
+    }
+    updateScreen();
+}
+
+
+
+
 /**
  * A callback function for LLEMU's center button.
  *
@@ -99,11 +143,13 @@ pros::Controller controller(pros::E_CONTROLLER_MASTER);
 
 void opcontrol() {
     // loop forever
-    bool in=false;
-    bool out=false;
-    bool inR=false;
-    bool outR=false;
+    // bool in=false;
+    // bool out=false;
+    // bool inR=false;
+    // bool outR=false;
 
+    bool open=false;
+    bool close=false;
 
     while (true) {
         
@@ -117,90 +163,111 @@ void opcontrol() {
 
         if (controller.get_digital(pros::E_CONTROLLER_DIGITAL_UP))
         {
-            lift1.move(60);
-            lift2.move(60);
+            liftL.move(60);
+            liftR.move(60);
         }
         else if (controller.get_digital(pros::E_CONTROLLER_DIGITAL_DOWN))
         {
-            lift1.move(-60);
-            lift2.move(-60);
+            liftL.move(-60);
+            liftR.move(-60);
         }
         else {
-            lift1.brake();
-            lift2.brake();
+            liftL.brake();
+            liftR.brake();
         }
 
 
-        if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_X))
+        if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_R2))
         {
-            claw.move_absolute(-700, 60);
-            pros::delay(1000);
+            open=!open;
+            close=false;
+    
+        }
+        else if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_L2))
+        {
+            close=!close;
+            open=false;
+        }
+        
+        if (open) {
+            claw.move(50);
+        }
+        else if (close) {
+            claw.move(-20);
+        }
+        else {
             claw.brake();
+        }
+        
 
+        if (controller.get_digital(pros::E_CONTROLLER_DIGITAL_X))
+        {
+            flipper.move(60);
     
         }
         else if (controller.get_digital(pros::E_CONTROLLER_DIGITAL_B))
         {
-            claw.move_absolute(-10, 60);
-            pros::delay(1000);
-            claw.brake();
+            flipper.move(-60);
+        }
+        else {
+            flipper.brake();
         }
 
+
+
+
+        // if(controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_R1))
+        // {
+        //     in=!in;
+        //     inR=false;
+        // }
+        // if(controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_L1))
+        // {
+        //     out=!out;
+        //     outR=false;
+        // }
+        // if(controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_R2))
+        // {
+        //     inR=!inR;
+        //     in=false;
+        // }
+        // if(controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_L2))
+        // {
+        //     outR=!outR;
+        //     out=false;
+        // }
         
-
-
-        if(controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_R1))
-        {
-            in=!in;
-            inR=false;
-        }
-        if(controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_L1))
-        {
-            out=!out;
-            outR=false;
-        }
-        if(controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_R2))
-        {
-            inR=!inR;
-            in=false;
-        }
-        if(controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_L2))
-        {
-            outR=!outR;
-            out=false;
-        }
         
-        
-        if (in)
-        {
-            intake.move(110);
-        }
-        else if (inR)
-        {
-            intake.move(-110);
-        }
-        else{
-            intake.move(0);
-        }
+        // if (in)
+        // {
+        //     intake.move(110);
+        // }
+        // else if (inR)
+        // {
+        //     intake.move(-110);
+        // }
+        // else{
+        //     intake.move(0);
+        // }
 
 
-        if (out)
-        {
-            outtake.move(90);
-        }
-        else if (outR)
-        {
-            outtake.move(-90);
-        }
-        else{
-            outtake.move(0);
-        }
-
+        // if (out)
+        // {
+        //     outtake.move(90);
+        // }
+        // else if (outR)
+        // {
+        //     outtake.move(-90);
+        // }
+        // else{
+        //     outtake.move(0);
+        // }
 
 
 
 
 
+        pros::lcd::print(0,"Front Sensor: %d mm", frontDist.get());
         // delay to save resources
         pros::delay(25);
     }
@@ -217,20 +284,34 @@ void initialize() {
 	pros::lcd::initialize();
 	chassis.calibrate(); // calibrate sensors
     chassis.setBrakeMode(pros::E_MOTOR_BRAKE_COAST);
-    lift1.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
-    lift2.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+    liftL.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+    liftR.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
     claw.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+
+    
+    updateScreen();
+    pros::lcd::register_btn0_cb(onLeftButton);
+    pros::lcd::register_btn2_cb(onRightButton);
+    pros::lcd::register_btn1_cb(autonomous);
+
+
+
+
     // print position to brain screen
-    pros::Task screen_task([&]() {
-        while (true) {
-            // print robot location to the brain screen
-            pros::lcd::print(0, "X: %f", chassis.getPose().x); // x
-            pros::lcd::print(1, "Y: %f", chassis.getPose().y); // y
-            pros::lcd::print(2, "Theta: %f", chassis.getPose().theta); // heading
-            // delay to save resources
-            pros::delay(20);
-        }
-    });
+    // pros::Task screen_task([&]() {
+    //     while (true) {
+    //         // print robot location to the brain screen
+    //         // pros::lcd::print(0, "X: %f", chassis.getPose().x); // x
+    //         // pros::lcd::print(1, "Y: %f", chassis.getPose().y); // y
+    //         // pros::lcd::print(2, "Theta: %f", chassis.getPose().theta); // heading
+
+    //         // pros::lcd::print(0,"Front Sensor: %d mm", frontDist.get());
+
+
+    //         // delay to save resources
+    //         pros::delay(20);
+    //     }
+    // });
 }
 
 /**
@@ -249,7 +330,16 @@ void disabled() {}
  * This task will exit when the robot is enabled and autonomous or opcontrol
  * starts.
  */
-void competition_initialize() {}
+void competition_initialize() {
+
+
+
+
+
+
+
+
+}
 
 /**
  * Runs the user autonomous code. This function will be started in its own task
@@ -264,17 +354,69 @@ void competition_initialize() {}
  */
 void autonomous() 
 {
-    chassis.setPose(-63,-7,270);
+    bool nothing=false;
+    bool red=false;
+    bool right=false;
+    switch (selectedAuton) {
+        case 0:
+            break;
+        case 1:
+            nothing=true;
+            break;
+        case 2:
+            red=false;
+            right=false;
+            break;
+        case 3:
+            red=true;
+            right=false;
+            break;
+        case 4:
+            red=false;
+            right=true;
+            break;
+        case 5:
+            red=true;
+            right=true;
+            break;
+    }
 
-    chassis.follow(ToRight_txt, 15, 2000, false);
+    chassis.setPose(-62.598, -7.283,90);
 
-    claw.move_absolute(-700, 60);
-    pros::delay(1000);
-    claw.brake();
+    claw.move(70);
 
-    outtake.move(90);
-    pros::delay(1000);
-    outtake.move(0);
+
+    if(red) {
+        flipper.move_relative(-360, 100);
+    }
+    else{
+        flipper.move_relative(-720,100);
+    }
     
+
+    pros::delay(600);
+
+    liftL.move_relative(1000, 100);
+    liftR.move_relative(1000,100);
+
+
+    chassis.moveToPoint(-46.85, -7.283,9999, {.maxSpeed = 60});
+    
+    if (right) {
+        chassis.turnToHeading(180, 9999, {.maxSpeed = 60});//Right
+        chassis.moveToPoint(-46.85,-14.78,9999, {.maxSpeed = 60});
+    }
+    else{
+        chassis.turnToHeading(0, 9999, {.maxSpeed = 60});//Left
+        chassis.moveToPoint(-46.85,.212,9999, {.maxSpeed = 60});
+    }
+    
+    pros::delay(1000);
+
+    claw.move(-20);
+
+
     
 }
+
+
