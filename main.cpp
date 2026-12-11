@@ -9,6 +9,7 @@
 #include "pros/motors.h"
 #include "pros/rtos.hpp"
 #include "main.h"
+#include <cstdlib>
 #include <vector>
 #include <string>
 
@@ -23,7 +24,7 @@ pros::MotorGroup right_motors({19,18,17}, pros::MotorGearset::blue);
 pros::MotorGroup liftL({-1}, pros::MotorGearset::red);
 pros::MotorGroup liftR({20}, pros::MotorGearset::red);
 pros::MotorGroup claw({-10}, pros::MotorGearset::green);
-pros::MotorGroup flipper({16}, pros::MotorGearset::green);
+pros::MotorGroup flipper({5}, pros::MotorGearset::green);
 
 
 lemlib::Drivetrain drivetrain (&left_motors, &right_motors, trackwidth, lemlib::Omniwheel::NEW_275,rpm, hdrift );
@@ -190,10 +191,10 @@ void opcontrol() {
         }
         
         if (open) {
-            claw.move(50);
+            claw.move(90);
         }
         else if (close) {
-            claw.move(-20);
+            claw.move(-60);
         }
         else {
             claw.brake();
@@ -213,6 +214,11 @@ void opcontrol() {
             flipper.brake();
         }
 
+
+        if (controller.get_digital(pros::E_CONTROLLER_DIGITAL_Y))
+        {
+            flipper.move_relative(-720,30);
+        }
 
 
 
@@ -293,8 +299,21 @@ void initialize() {
     pros::lcd::register_btn0_cb(onLeftButton);
     pros::lcd::register_btn2_cb(onRightButton);
     pros::lcd::register_btn1_cb(autonomous);
-
-
+    
+    bool selecting=true;
+    while (selecting){
+        if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_LEFT)){
+                onLeftButton();
+        }
+        if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_RIGHT)){
+                onRightButton();
+        }
+        if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_A)){
+            selecting=false;    
+            autonomous();
+        }
+        pros::delay(20);
+    }
 
 
     // print position to brain screen
@@ -359,42 +378,46 @@ void autonomous()
     bool right=false;
     switch (selectedAuton) {
         case 0:
-            break;
-        case 1:
             nothing=true;
             break;
-        case 2:
+        case 1:
             red=false;
+            right=false;
+            break;
+        case 2:
+            red=true;
             right=false;
             break;
         case 3:
-            red=true;
-            right=false;
-            break;
-        case 4:
             red=false;
             right=true;
             break;
-        case 5:
+        case 4:
             red=true;
             right=true;
             break;
     }
 
+    if (nothing)
+    {
+        opcontrol();
+        return;
+    }
     chassis.setPose(-62.598, -7.283,90);
 
-    claw.move(70);
+    claw.move(90);
 
 
     if(red) {
-        flipper.move_relative(-360, 100);
+        flipper.move_relative(-1080, 60);
     }
     else{
-        flipper.move_relative(-720,100);
+        flipper.move_relative(-360,60);
     }
-    
 
-    pros::delay(600);
+    while(std::abs(flipper.get_actual_velocity())>0) {
+        pros::delay(25);
+    }
 
     liftL.move_relative(1000, 100);
     liftR.move_relative(1000,100);
@@ -413,7 +436,12 @@ void autonomous()
     
     pros::delay(1000);
 
-    claw.move(-20);
+    liftL.move_relative(-700, 100);
+    liftR.move_relative(-700,100);
+
+
+    pros::delay(500);
+    claw.move(-60);
 
 
     
